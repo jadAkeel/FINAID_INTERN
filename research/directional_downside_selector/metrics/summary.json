@@ -5,7 +5,7 @@
   "confirmation_base": {
     "accuracy": 0.6184397163120567,
     "calls": 705,
-    "down_accuracy": NaN,
+    "down_accuracy": null,
     "down_calls": 0,
     "down_hits": 0,
     "hits": 436,
@@ -54,7 +54,7 @@
   "tuning_base": {
     "accuracy": 0.6433333333333333,
     "calls": 900,
-    "down_accuracy": NaN,
+    "down_accuracy": null,
     "down_calls": 0,
     "down_hits": 0,
     "hits": 579,
@@ -83,7 +83,7 @@
   "validation_base": {
     "accuracy": 0.5783333333333334,
     "calls": 600,
-    "down_accuracy": NaN,
+    "down_accuracy": null,
     "down_calls": 0,
     "down_hits": 0,
     "hits": 347,

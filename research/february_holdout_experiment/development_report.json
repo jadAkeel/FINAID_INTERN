@@ -348,7 +348,7 @@
         "std": 0.19107031636716296
       },
       "ungrouped": {
-        "autocorr1": NaN,
+        "autocorr1": null,
         "max": 0.0,
         "mean": 0.0,
         "min": 0.0,
@@ -704,15 +704,15 @@
         "variant": "hier_plus_residual_0.15",
         "split": "tuning",
         "auc": 0.5836431623475578,
-        "brier": NaN,
-        "sel_acc": NaN
+        "brier": null,
+        "sel_acc": null
       },
       {
         "variant": "hier_plus_residual_0.15",
         "split": "validation",
         "auc": 0.5126519009706162,
-        "brier": NaN,
-        "sel_acc": NaN
+        "brier": null,
+        "sel_acc": null
       }
     ],
     "conclusion": "Tuning AUC +0.013 over no-group, +0.003 over current; validation AUC +0.0046 over no-group, +0.0033 over current; selected accuracy tuning 0.636 vs baseline 0.640 (worse), validation 0.588 vs 0.585 (+0.003) but development acc 0.617 vs 0.619 (down). Small unstable gain, fails accuracy gate."

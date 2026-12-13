@@ -15,7 +15,7 @@ from .experiment_cache import (
     write_experiment_ledger_row,
 )
 from .indicator_selection import summarize_selected_predictions
-from .io import atomic_write_json, atomic_write_parquet
+from .io import atomic_write_metrics, atomic_write_parquet
 from .regime_adaptive_pipeline import _apply
 from .regime_experiment_runner import _band_metrics, _metrics, _window
 from .uptrend_pipeline import ROOT
@@ -237,7 +237,7 @@ def _write_nonlocked_roadmap_summary(
         },
     }
     output = ledger_path.parent / "nonlocked_roadmap_summary.json"
-    atomic_write_json(payload, output)
+    atomic_write_metrics(payload, output)
     return output
 
 
@@ -327,7 +327,7 @@ def build_downside_challengers(root: Path = ROOT) -> dict[str, object]:
         "normalized_scale": "within_origin_cross_sectional_percentile_ranks",
         "results": results,
     }
-    atomic_write_json(payload, artifact_root / "summary.json")
+    atomic_write_metrics(payload, artifact_root / "summary.json")
     return payload
 
 

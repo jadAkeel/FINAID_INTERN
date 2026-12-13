@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,7 @@ from .directional_downside_pipeline import (
 from .downside_risk import build_sudden_drop_labels
 from .forward_regime import build_forward_market_breadth_forecast
 from .io import read_yaml as _read_yaml
-from .io import atomic_write_json, atomic_write_parquet, sha256_file
+from .io import atomic_write_metrics, atomic_write_parquet, sha256_file
 from .io import load_workbook
 from .indicator_selection import (
     propagate_correlation_graph,
@@ -574,28 +575,29 @@ def _build_inputs(
     return result
 
 
+_PARAMETERS = (
+    "down_threshold",
+    "down_margin",
+    "stress_trigger",
+    "maximum_down_share",
+    "regime_down_bonus",
+    "shock_down_bonus",
+    "replacement_margin",
+    "maximum_replacements",
+)
+
+
 def _candidate_grid(settings: dict) -> list[dict[str, float | int]]:
+    """Preserve grid order because ties are resolved by the first match."""
     selection = settings["selection"]
-    rows = []
-    for threshold in selection["down_threshold_grid"]:
-        for margin in selection["down_margin_grid"]:
-            for trigger in selection["stress_trigger_grid"]:
-                for share in selection["maximum_down_share_grid"]:
-                    for regime_bonus in selection["regime_down_bonus_grid"]:
-                        for shock_bonus in selection["shock_down_bonus_grid"]:
-                            for replacement_margin in selection["replacement_margin_grid"]:
-                                for maximum_replacements in selection["maximum_replacements_grid"]:
-                                    rows.append({
-                                        "down_threshold": float(threshold),
-                                        "down_margin": float(margin),
-                                        "stress_trigger": float(trigger),
-                                        "maximum_down_share": float(share),
-                                        "regime_down_bonus": float(regime_bonus),
-                                        "shock_down_bonus": float(shock_bonus),
-                                        "replacement_margin": float(replacement_margin),
-                                        "maximum_replacements": int(maximum_replacements),
-                                    })
-    return rows
+    dimensions = [selection[f"{key}_grid"] for key in _PARAMETERS]
+    return [
+        {
+            key: int(value) if key == "maximum_replacements" else float(value)
+            for key, value in zip(_PARAMETERS, values, strict=True)
+        }
+        for values in product(*dimensions)
+    ]
 
 
 def _build_accuracy_first_candidate(
@@ -678,6 +680,21 @@ def _build_accuracy_first_candidate(
         group_weight=float(selected["group_weight"]),
     )
     return predictions, search, selected
+
+
+def _breadth_options(settings: dict) -> dict:
+    """Use the same coverage policy for the selector and its baseline."""
+    config = settings.get("forward_regime", {})
+    if not config.get("enabled"):
+        return {}
+    mode = config.get("cap_mode", "binary_15_or_20")
+    options = {"forward_breadth_cap_mode": mode}
+    if mode == "graduated_15_to_20":
+        options["forward_breadth_low"] = float(config["graduated_low"])
+        options["forward_breadth_high"] = float(config["graduated_high"])
+    elif mode == "binary_15_or_20":
+        options["forward_breadth_threshold"] = float(config["expansion_threshold"])
+    return options
 
 
 def _apply(
@@ -764,29 +781,7 @@ def _apply(
         cap_stress_low=float(settings["selection"]["cap_stress_low"]),
         cap_stress_high=float(settings["selection"]["cap_stress_high"]),
         stress_increases_cap=bool(settings["selection"]["stress_increases_cap"]),
-        forward_breadth_threshold=(
-            float(settings["forward_regime"]["expansion_threshold"])
-            if bool(settings.get("forward_regime", {}).get("enabled", False))
-            and settings.get("forward_regime", {}).get("cap_mode", "binary_15_or_20") == "binary_15_or_20"
-            else None
-        ),
-        forward_breadth_low=(
-            float(settings["forward_regime"]["graduated_low"])
-            if bool(settings.get("forward_regime", {}).get("enabled", False))
-            and settings.get("forward_regime", {}).get("cap_mode") == "graduated_15_to_20"
-            else None
-        ),
-        forward_breadth_high=(
-            float(settings["forward_regime"]["graduated_high"])
-            if bool(settings.get("forward_regime", {}).get("enabled", False))
-            and settings.get("forward_regime", {}).get("cap_mode") == "graduated_15_to_20"
-            else None
-        ),
-        forward_breadth_cap_mode=(
-            str(settings["forward_regime"]["cap_mode"])
-            if bool(settings.get("forward_regime", {}).get("enabled", False))
-            else None
-        ),
+        **_breadth_options(settings),
         hard_down_threshold=float(settings["stress"]["hard_down_threshold"]),
         cap_schedule=cap_schedule,
         **params,
@@ -928,58 +923,33 @@ def _window_bootstrap_summary(
     )
 
 
-def build_regime_adaptive_selector(
-    root: Path = ROOT,
-    cap: int | None = None,
-) -> Path:
-    settings = _read_yaml(root / "configs/regime_adaptive_selector.yaml")
-    minimum_cap = int(settings["selection"]["minimum_selection_count"])
-    maximum_cap = int(settings["selection"]["maximum_selection_count"])
-    if cap is not None and not minimum_cap <= int(cap) <= maximum_cap:
-        raise ValueError(
-            f"cap must be between {minimum_cap} and {maximum_cap}"
-        )
-    dynamic_cap = cap is None and bool(settings["selection"]["dynamic_cap_enabled"])
-    effective_cap = None if dynamic_cap else int(
-        cap if cap is not None else settings["selection"]["monthly_selection_count"]
-    )
-    inputs = _build_inputs(root, settings, effective_cap or int(
-        settings["selection"]["maximum_selection_count"]
-    ))
-    regime_frame_columns = ["origin_position", "regime_stress"]
+def _matched_baseline(
+    inputs: pd.DataFrame, settings: dict, cap: int | None
+) -> pd.DataFrame:
+    selection = settings["selection"]
+    columns = ["origin_position", "regime_stress"]
     if "forecast_market_breadth" in inputs:
-        regime_frame_columns.append("forecast_market_breadth")
-    regime_frame = inputs[regime_frame_columns].drop_duplicates(
-        "origin_position"
+        columns.append("forecast_market_breadth")
+    regime = inputs[columns].drop_duplicates("origin_position")
+    return apply_dynamic_base_cap(
+        inputs,
+        regime,
+        minimum_cap=cap if cap is not None else int(selection["minimum_selection_count"]),
+        maximum_cap=cap if cap is not None else int(selection["maximum_selection_count"]),
+        low_stress=float(selection["cap_stress_low"]),
+        high_stress=float(selection["cap_stress_high"]),
+        stress_increases_cap=bool(selection["stress_increases_cap"]),
+        **_breadth_options(settings),
     )
-    forward_cap_mode = str(settings.get("forward_regime", {}).get("cap_mode", "binary_15_or_20")) if bool(settings.get("forward_regime", {}).get("enabled", False)) else None
-    base_comparison = apply_dynamic_base_cap(
-        inputs.drop(columns=["regime_stress"], errors="ignore"),
-        regime_frame,
-        int(settings["selection"]["minimum_selection_count"])
-        if dynamic_cap else int(effective_cap),
-        int(settings["selection"]["maximum_selection_count"])
-        if dynamic_cap else int(effective_cap),
-        float(settings["selection"]["cap_stress_low"]),
-        float(settings["selection"]["cap_stress_high"]),
-        bool(settings["selection"]["stress_increases_cap"]),
-        (
-            float(settings["forward_regime"]["expansion_threshold"])
-            if forward_cap_mode == "binary_15_or_20"
-            else None
-        ),
-        (
-            float(settings["forward_regime"]["graduated_low"])
-            if forward_cap_mode == "graduated_15_to_20"
-            else None
-        ),
-        (
-            float(settings["forward_regime"]["graduated_high"])
-            if forward_cap_mode == "graduated_15_to_20"
-            else None
-        ),
-        forward_cap_mode,
-    )
+
+
+def _select_candidate(
+    inputs: pd.DataFrame,
+    base_comparison: pd.DataFrame,
+    settings: dict,
+    effective_cap: int | None,
+) -> tuple[pd.DataFrame, dict, dict, str]:
+    """Rank candidates on development data and record the fallback if needed."""
     candidate_rows = []
     for params in _candidate_grid(settings):
         predictions = _apply(inputs, settings, params, effective_cap)
@@ -1001,7 +971,7 @@ def build_regime_adaptive_selector(
             "tuning_down_precision",
             "tuning_down_calls",
         ],
-        ascending=[False, False, False, False, False, False, False],
+        ascending=False,
     ).reset_index(drop=True)
     if search["development_qualifying"].any():
         selected_row = search[search["development_qualifying"]].iloc[0].to_dict()
@@ -1028,35 +998,207 @@ def build_regime_adaptive_selector(
             else "conservative_fallback_no_stable_candidate"
         )
     selected_params = {
-        key: float(selected_row[key])
-        for key in [
-            "down_threshold",
-            "down_margin",
-            "stress_trigger",
-            "maximum_down_share",
-            "regime_down_bonus",
-            "shock_down_bonus",
-            "replacement_margin",
-        ]
+        key: int(selected_row[key]) if key == "maximum_replacements"
+        else float(selected_row[key])
+        for key in _PARAMETERS
     }
-    selected_params["maximum_replacements"] = int(selected_row["maximum_replacements"])
-    search["selected"] = False
     selected_mask = pd.Series(True, index=search.index)
     for key, value in selected_params.items():
         selected_mask &= pd.to_numeric(search[key], errors="coerce").eq(
             float(value)
         )
-    search.loc[selected_mask, "selected"] = True
+    search["selected"] = selected_mask
     search["selection_mode"] = np.where(
         search["selected"], selection_mode, "not_selected"
     )
     selected_params["allow_down_predictions"] = allow_down_predictions
+    return search, selected_row, selected_params, selection_mode
+
+
+def _prepare_artifact(
+    predictions: pd.DataFrame,
+    settings: dict,
+    data_hash: str,
+    config_hash: str,
+    *,
+    accuracy_first: bool = False,
+) -> pd.DataFrame:
+    """Attach provenance and verify the monitoring cutoff for either policy."""
+    validate_oof_columns(predictions.columns.tolist())
+    if accuracy_first:
+        predictions["run_id"] = "regime_adaptive_accuracy_first_research"
+        predictions["model_id"] = f"{settings['experiment_id']}_accuracy_first"
+        predictions["model_version"] = settings["accuracy_first"]["experiment_release"]
+    else:
+        predictions["run_id"] = "regime_adaptive_selector_research"
+        predictions["model_id"] = settings["experiment_id"]
+        predictions["model_version"] = settings["experiment_release"]
+    predictions["data_hash"] = data_hash
+    predictions["config_hash"] = config_hash
+    predictions["locked_evaluation_read"] = False
+    if accuracy_first:
+        predictions["accuracy_first_selected_on"] = (
+            "development_120_219_without_confirmation_or_locked_evaluation"
+        )
+    else:
+        predictions["regime_selected_on"] = (
+            "down_gate:tuning_120_179_internal_stability;"
+            "group_and_correlation_overlays:"
+            "tuning_120_179_and_validation_180_219_development"
+        )
+    predictions["regime_locked_origins"] = "268_315_not_read"
+    predictions = apply_correctness_semantics(predictions)
+    if (
+        predictions["correctness_fit_through_origin"] > predictions["origin_position"] - 2
+    ).any():
+        raise AssertionError("Correctness monitoring used unavailable outcomes")
+    return predictions
+
+
+def _summarize_accuracy_first(
+    predictions: pd.DataFrame, row: dict, settings: dict, project: dict
+) -> dict:
+    config = settings["accuracy_first"]
+    windows = {
+        "development": config["development_origins"],
+        "confirmation": settings["confirmation_origins"],
+        "all_nonlocked": [settings["tuning_origins"][0], settings["confirmation_origins"][1]],
+    }
+    return {
+        "enabled": bool(config["enabled"]),
+        "selection_mode": "accuracy_first_fixed_coverage_up_only",
+        "selected_on": "development_120_219_only",
+        "confirmation_used_for_selection": False,
+        "selected_cap": int(row["cap"]),
+        "selected_group_weight": float(row["group_weight"]),
+        "target_accuracy": float(config["target_accuracy"]),
+        "coverage_vs_fixed_top15": (
+            int(row["cap"]) / int(settings["selection"]["monthly_selection_count"])
+        ),
+        "internal_windows": [
+            {"origins": bounds, **_window_summary(predictions, bounds)}
+            for bounds in config["internal_windows"]
+        ],
+        "all_internal_windows_meet_target": bool(row["all_internal_windows_meet_target"]),
+        **{name: _window_summary(predictions, bounds) for name, bounds in windows.items()},
+        "temporal_block_bootstrap": {
+            "block_months": int(project["bootstrap_blocks"]),
+            "replicates": int(project["bootstrap_replicates"]),
+            **{
+                name: _window_bootstrap_summary(predictions, bounds, project)
+                for name, bounds in windows.items()
+            },
+        },
+        "active_model_changed": False,
+        "promotion_eligible": False,
+        "locked_evaluation_read": False,
+    }
+
+
+def _summarize_windows(predictions: pd.DataFrame, settings: dict) -> dict:
+    return {
+        name: _window_summary(predictions, settings[f"{name}_origins"])
+        for name in ("tuning", "validation", "confirmation")
+    }
+
+
+def _write_experiment_report(experiment_root: Path, settings: dict, summary: dict) -> None:
+    effective_cap = summary["effective_cap"]
+    dynamic_cap = summary["dynamic_cap"]
+    selected_params = summary["selected_parameters"]
+    selection_mode = summary["selection_mode"]
+    base_summary = summary["base"]
+    candidate_summary = summary["candidate"]
+    accuracy_first_summary = summary["accuracy_first_selective"]
+    (experiment_root / "README.md").write_text(
+        "\n".join([
+            "# Regime Adaptive Bidirectional Selector",
+            "",
+            "This experiment tests whether a downside model can improve the Uptrend ranking at the same monthly coverage. It uses market stress, past shocks and the behavior of indicators outside the initial selection.",
+            "",
+            "## Behavior",
+            "",
+            f"- Effective monthly cap: `{'dynamic' if dynamic_cap else effective_cap}`.",
+            (
+                (
+                    f"- Dynamic cap is graduated 15..20 linearly from breadth `{settings['forward_regime']['graduated_low']}` to `{settings['forward_regime']['graduated_high']}` (`{settings['selection']['minimum_selection_count']}` at low, `{settings['selection']['maximum_selection_count']}` at high); `--cap` overrides it with a fixed value."
+                    if str(settings.get("forward_regime", {}).get("cap_mode")) == "graduated_15_to_20"
+                    else f"- Dynamic cap is binary: `{settings['selection']['minimum_selection_count']}` normally and `{settings['selection']['maximum_selection_count']}` when the causal forward market-breadth forecast is at least `{settings['forward_regime']['expansion_threshold']}`; `--cap` overrides it with a fixed value."
+                )
+                if dynamic_cap
+                else f"- The development result uses a fixed top `{effective_cap}` because stress-based expansion was not temporally stable."
+            ),
+            f"- Observed monthly cap distribution: `{summary['monthly_cap_distribution']}`; average `{summary['average_monthly_cap']:.4f}`.",
+            (
+                "- Regime stress activates guarded Down calls in the configured fallback when no policy clears the development gate."
+                if selected_params["allow_down_predictions"]
+                else "- Regime stress still informs Down evidence, but the fallback disables all Down calls when no policy clears the development gate."
+            ),
+            "- The full-panel replacement search can replace up to the selected maximum with non-selected indicators when their Down evidence clears the replacement margin.",
+            f"- Indicators excluded by the downside data-quality gate are removed before selection: `{', '.join(summary['excluded_indicators']) or 'none'}`.",
+            f"- Selection ranking adds a causal `{settings['asset_group_overlay']['trailing_months']}`-month asset-group relative-strength prior through `t-2`, with weight `{settings['asset_group_overlay']['weight']}`.",
+            f"- The frozen correlation graph is generalized with a rolling `{settings['generalized_correlation_overlay']['window_months']}`-month signed graph over percentage returns through `t-1`, pair-reliability shrinkage, and alpha `{settings['generalized_correlation_overlay']['alpha']}`.",
+            "- The non-selected indicators are summarized at each origin and are not treated as future information.",
+            "- Each non-selected indicator also gets a causal `nonselected_warning_score` and explainable warning reasons in the prediction artifact.",
+            "- Candidate selection requires adequate Down evidence, non-negative hit delta in both internal tuning windows 120-149 and 150-179, and no loss on the declared Validation development window.",
+            (
+                "- If no candidate passes that stability gate, the configured fallback keeps conservative Down calls enabled without forcing a Down quota or non-selected replacements."
+                if selected_params["allow_down_predictions"]
+                else "- If no candidate passes that stability gate, selection falls back to an explicit Up-only policy with no replacements."
+            ),
+            "- Tuning and validation informed the group and correlation settings. Confirmation results are descriptive.",
+            "- This experiment excludes origins 268 through 315. The [final evaluation](../final_locked_evaluation/PROTOCOL.md) used them separately.",
+            "",
+            "## Result",
+            "",
+            f"- Selected parameters: `{json.dumps(selected_params, sort_keys=True)}`",
+            f"- Selection mode: `{selection_mode}`",
+            f"- Tuning candidate accuracy: `{candidate_summary['tuning']['hits']}/{candidate_summary['tuning']['calls']}` (`{candidate_summary['tuning']['accuracy']:.4%}`).",
+            f"- Validation candidate accuracy: `{candidate_summary['validation']['hits']}/{candidate_summary['validation']['calls']}` (`{candidate_summary['validation']['accuracy']:.4%}`).",
+            f"- Confirmation base accuracy: `{base_summary['confirmation']['accuracy']:.4%}`",
+            f"- Confirmation candidate accuracy: `{candidate_summary['confirmation']['accuracy']:.4%}`",
+            f"- Confirmation Down calls / precision: `{candidate_summary['confirmation']['down_calls']} / {'not applicable' if candidate_summary['confirmation']['down_calls'] == 0 else format(candidate_summary['confirmation']['down_precision'], '.4%')}`",
+            f"- Promotion eligible: `{summary['promotion_eligible']}`.",
+            "",
+            "## Fixed-coverage accuracy alternative",
+            "",
+            "This separate policy searches causal group weights while enforcing the configured minimum of 15 Up-ranked indicators every month.",
+            "",
+            f"- Selected cap / group weight: `{accuracy_first_summary['selected_cap']} / {accuracy_first_summary['selected_group_weight']}`.",
+            f"- Development accuracy: `{accuracy_first_summary['development']['hits']}/{accuracy_first_summary['development']['calls']}` (`{accuracy_first_summary['development']['accuracy']:.4%}`).",
+            f"- Confirmation accuracy: `{accuracy_first_summary['confirmation']['hits']}/{accuracy_first_summary['confirmation']['calls']}` (`{accuracy_first_summary['confirmation']['accuracy']:.4%}`).",
+            f"- Development temporal block-bootstrap P10: `{accuracy_first_summary['temporal_block_bootstrap']['development']['bootstrap_p10']:.4%}`.",
+            f"- Coverage versus fixed Top-15: `{accuracy_first_summary['coverage_vs_fixed_top15']:.4%}`.",
+            "- Confirmation and locked origins were not used to select its cap or group weight; the active model is unchanged.",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+
+def build_regime_adaptive_selector(
+    root: Path = ROOT,
+    cap: int | None = None,
+) -> Path:
+    settings = _read_yaml(root / "configs/regime_adaptive_selector.yaml")
+    minimum_cap = int(settings["selection"]["minimum_selection_count"])
+    maximum_cap = int(settings["selection"]["maximum_selection_count"])
+    if cap is not None and not minimum_cap <= int(cap) <= maximum_cap:
+        raise ValueError(
+            f"cap must be between {minimum_cap} and {maximum_cap}"
+        )
+    dynamic_cap = cap is None and bool(settings["selection"]["dynamic_cap_enabled"])
+    effective_cap = None if dynamic_cap else int(
+        cap if cap is not None else settings["selection"]["monthly_selection_count"]
+    )
+    inputs = _build_inputs(root, settings, effective_cap or maximum_cap)
+    base_comparison = _matched_baseline(inputs, settings, effective_cap)
+    search, selected_row, selected_params, selection_mode = _select_candidate(
+        inputs, base_comparison, settings, effective_cap
+    )
     predictions = _apply(inputs, settings, selected_params, effective_cap)
     accuracy_first_predictions, accuracy_first_search, accuracy_first_row = (
         _build_accuracy_first_candidate(inputs, settings)
     )
-    validate_oof_columns(predictions.columns.tolist())
-    validate_oof_columns(accuracy_first_predictions.columns.tolist())
     if (
         predictions["generalized_graph_fit_through_origin"]
         > predictions["origin_position"] - 1
@@ -1068,141 +1210,16 @@ def build_regime_adaptive_selector(
     frozen_base_config_hash = str(
         inputs.attrs.get("frozen_base_config_hash", "unknown")
     )
-    predictions["run_id"] = "regime_adaptive_selector_research"
-    predictions["model_id"] = settings["experiment_id"]
-    predictions["model_version"] = settings["experiment_release"]
-    predictions["data_hash"] = data_hash
-    predictions["config_hash"] = config_hash
-    predictions["locked_evaluation_read"] = False
-    predictions["regime_selected_on"] = (
-        "down_gate:tuning_120_179_internal_stability;"
-        "group_and_correlation_overlays:"
-        "tuning_120_179_and_validation_180_219_development"
+    predictions = _prepare_artifact(predictions, settings, data_hash, config_hash)
+    accuracy_first_predictions = _prepare_artifact(
+        accuracy_first_predictions, settings, data_hash, config_hash, accuracy_first=True
     )
-    predictions["regime_locked_origins"] = "268_315_not_read"
-    predictions = apply_correctness_semantics(predictions)
-    accuracy_first_predictions["run_id"] = (
-        "regime_adaptive_accuracy_first_research"
-    )
-    accuracy_first_predictions["model_id"] = (
-        f"{settings['experiment_id']}_accuracy_first"
-    )
-    accuracy_first_predictions["model_version"] = settings[
-        "accuracy_first"
-    ]["experiment_release"]
-    accuracy_first_predictions["data_hash"] = data_hash
-    accuracy_first_predictions["config_hash"] = config_hash
-    accuracy_first_predictions["locked_evaluation_read"] = False
-    accuracy_first_predictions["accuracy_first_selected_on"] = (
-        "development_120_219_without_confirmation_or_locked_evaluation"
-    )
-    accuracy_first_predictions["regime_locked_origins"] = "268_315_not_read"
-    accuracy_first_predictions = apply_correctness_semantics(
-        accuracy_first_predictions
-    )
-    correctness_ready = predictions[
-        predictions["correctness_fit_through_origin"].notna()
-    ]
-    if (
-        correctness_ready["correctness_fit_through_origin"]
-        > correctness_ready["origin_position"] - 2
-    ).any():
-        raise AssertionError("Correctness monitoring used unavailable outcomes")
-    accuracy_first_correctness_ready = accuracy_first_predictions[
-        accuracy_first_predictions["correctness_fit_through_origin"].notna()
-    ]
-    if (
-        accuracy_first_correctness_ready["correctness_fit_through_origin"]
-        > accuracy_first_correctness_ready["origin_position"] - 2
-    ).any():
-        raise AssertionError(
-            "Accuracy-first correctness monitoring used unavailable outcomes"
-        )
 
-    base_summary = {
-        "tuning": _window_summary(base_comparison, settings["tuning_origins"]),
-        "validation": _window_summary(base_comparison, settings["validation_origins"]),
-        "confirmation": _window_summary(base_comparison, settings["confirmation_origins"]),
-    }
-    candidate_summary = {
-        "tuning": _window_summary(predictions, settings["tuning_origins"]),
-        "validation": _window_summary(predictions, settings["validation_origins"]),
-        "confirmation": _window_summary(predictions, settings["confirmation_origins"]),
-    }
-    accuracy_first_internal = [
-        _window_summary(accuracy_first_predictions, bounds)
-        for bounds in settings["accuracy_first"]["internal_windows"]
-    ]
-    accuracy_first_summary = {
-        "enabled": bool(settings["accuracy_first"]["enabled"]),
-        "selection_mode": "accuracy_first_fixed_coverage_up_only",
-        "selected_on": "development_120_219_only",
-        "confirmation_used_for_selection": False,
-        "selected_cap": int(accuracy_first_row["cap"]),
-        "selected_group_weight": float(
-            accuracy_first_row["group_weight"]
-        ),
-        "target_accuracy": float(
-            settings["accuracy_first"]["target_accuracy"]
-        ),
-        "coverage_vs_fixed_top15": float(
-            int(accuracy_first_row["cap"])
-            / int(settings["selection"]["monthly_selection_count"])
-        ),
-        "development": _window_summary(
-            accuracy_first_predictions,
-            settings["accuracy_first"]["development_origins"],
-        ),
-        "internal_windows": [
-            {
-                "origins": [int(bounds[0]), int(bounds[1])],
-                **window_summary,
-            }
-            for bounds, window_summary in zip(
-                settings["accuracy_first"]["internal_windows"],
-                accuracy_first_internal,
-                strict=True,
-            )
-        ],
-        "all_internal_windows_meet_target": bool(
-            accuracy_first_row["all_internal_windows_meet_target"]
-        ),
-        "confirmation": _window_summary(
-            accuracy_first_predictions, settings["confirmation_origins"]
-        ),
-        "all_nonlocked": _window_summary(
-            accuracy_first_predictions,
-            [
-                int(settings["tuning_origins"][0]),
-                int(settings["confirmation_origins"][1]),
-            ],
-        ),
-        "temporal_block_bootstrap": {
-            "block_months": int(project_settings["bootstrap_blocks"]),
-            "replicates": int(project_settings["bootstrap_replicates"]),
-            "development": _window_bootstrap_summary(
-                accuracy_first_predictions,
-                settings["accuracy_first"]["development_origins"],
-                project_settings,
-            ),
-            "confirmation": _window_bootstrap_summary(
-                accuracy_first_predictions,
-                settings["confirmation_origins"],
-                project_settings,
-            ),
-            "all_nonlocked": _window_bootstrap_summary(
-                accuracy_first_predictions,
-                [
-                    int(settings["tuning_origins"][0]),
-                    int(settings["confirmation_origins"][1]),
-                ],
-                project_settings,
-            ),
-        },
-        "active_model_changed": False,
-        "promotion_eligible": False,
-        "locked_evaluation_read": False,
-    }
+    base_summary = _summarize_windows(base_comparison, settings)
+    candidate_summary = _summarize_windows(predictions, settings)
+    accuracy_first_summary = _summarize_accuracy_first(
+        accuracy_first_predictions, accuracy_first_row, settings, project_settings
+    )
     selected_monthly_caps = predictions[
         predictions["accepted"].fillna(False).astype(bool)
     ].groupby("origin_position").size()
@@ -1271,7 +1288,6 @@ def build_regime_adaptive_selector(
         and bool(selected_row["stable_qualifying"])
         and bool(selected_row["development_qualifying"])
     )
-    summary["promotion_eligible"] = False
     summary["promotion_requires_locked_evaluation"] = True
     experiment_root = regime_adaptive_experiment_root(root)
     (experiment_root / "artifacts").mkdir(parents=True, exist_ok=True)
@@ -1285,70 +1301,8 @@ def build_regime_adaptive_selector(
     accuracy_first_search.to_csv(
         experiment_root / "metrics/accuracy_first_search.csv", index=False
     )
-    atomic_write_json(summary, regime_adaptive_summary_path(root))
-    (experiment_root / "README.md").write_text(
-        "\n".join([
-            "# Regime Adaptive Bidirectional Selector",
-            "",
-            "This non-promoting experiment combines the frozen Uptrend Selector, the ordinary Downside probability research, causal market stress, known shock continuation, and the current non-selected peer set.",
-            "",
-            "## Behavior",
-            "",
-            f"- Effective monthly cap: `{'dynamic' if dynamic_cap else effective_cap}`.",
-            (
-                (
-                    f"- Dynamic cap is graduated 15..20 linearly from breadth `{settings['forward_regime']['graduated_low']}` to `{settings['forward_regime']['graduated_high']}` (`{settings['selection']['minimum_selection_count']}` at low, `{settings['selection']['maximum_selection_count']}` at high); `--cap` overrides it with a fixed value."
-                    if str(settings.get("forward_regime", {}).get("cap_mode")) == "graduated_15_to_20"
-                    else f"- Dynamic cap is binary: `{settings['selection']['minimum_selection_count']}` normally and `{settings['selection']['maximum_selection_count']}` when the causal forward market-breadth forecast is at least `{settings['forward_regime']['expansion_threshold']}`; `--cap` overrides it with a fixed value."
-                )
-                if dynamic_cap
-                else f"- The development result uses a fixed top `{effective_cap}` because stress-based expansion was not temporally stable."
-            ),
-            f"- Observed monthly cap distribution: `{summary['monthly_cap_distribution']}`; average `{summary['average_monthly_cap']:.4f}`.",
-            (
-                "- Regime stress activates guarded Down calls in the configured fallback when no policy clears the development gate."
-                if selected_params["allow_down_predictions"]
-                else "- Regime stress still informs Down evidence, but the fallback disables all Down calls when no policy clears the development gate."
-            ),
-            "- The full-panel replacement search can replace up to the selected maximum with non-selected indicators when their Down evidence clears the replacement margin.",
-            f"- Indicators excluded by the downside data-quality gate are removed before selection: `{', '.join(summary['excluded_indicators']) or 'none'}`.",
-            f"- Selection ranking adds a causal `{settings['asset_group_overlay']['trailing_months']}`-month asset-group relative-strength prior through `t-2`, with weight `{settings['asset_group_overlay']['weight']}`.",
-            f"- The frozen correlation graph is generalized with a rolling `{settings['generalized_correlation_overlay']['window_months']}`-month signed graph over percentage returns through `t-1`, pair-reliability shrinkage, and alpha `{settings['generalized_correlation_overlay']['alpha']}`.",
-            "- The non-selected indicators are summarized at each origin and are not treated as future information.",
-            "- Each non-selected indicator also gets a causal `nonselected_warning_score` and explainable warning reasons in the prediction artifact.",
-            "- Candidate selection requires adequate Down evidence, non-negative hit delta in both internal tuning windows 120-149 and 150-179, and no loss on the declared Validation development window.",
-            (
-                "- If no candidate passes that stability gate, the configured fallback keeps conservative Down calls enabled without forcing a Down quota or non-selected replacements."
-                if selected_params["allow_down_predictions"]
-                else "- If no candidate passes that stability gate, selection falls back to an explicit Up-only policy with no replacements."
-            ),
-            "- The group and generalized-correlation overlays are development-stage changes selected after reviewing Tuning and Validation; Confirmation remains descriptive and only locked origins can provide a clean future test.",
-            "- Locked origins 268-315 were not read.",
-            "",
-            "## Result",
-            "",
-            f"- Selected parameters: `{json.dumps(selected_params, sort_keys=True)}`",
-            f"- Selection mode: `{selection_mode}`",
-            f"- Tuning candidate accuracy: `{candidate_summary['tuning']['hits']}/{candidate_summary['tuning']['calls']}` (`{candidate_summary['tuning']['accuracy']:.4%}`).",
-            f"- Validation candidate accuracy: `{candidate_summary['validation']['hits']}/{candidate_summary['validation']['calls']}` (`{candidate_summary['validation']['accuracy']:.4%}`).",
-            f"- Confirmation base accuracy: `{base_summary['confirmation']['accuracy']:.4%}`",
-            f"- Confirmation candidate accuracy: `{candidate_summary['confirmation']['accuracy']:.4%}`",
-            f"- Confirmation Down calls / precision: `{candidate_summary['confirmation']['down_calls']} / {'not applicable' if candidate_summary['confirmation']['down_calls'] == 0 else format(candidate_summary['confirmation']['down_precision'], '.4%')}`",
-            f"- Promotion eligible: `{summary['promotion_eligible']}`.",
-            "",
-            "## Fixed-coverage accuracy alternative",
-            "",
-            "This separate policy searches causal group weights while enforcing the configured minimum of 15 Up-ranked indicators every month.",
-            "",
-            f"- Selected cap / group weight: `{accuracy_first_summary['selected_cap']} / {accuracy_first_summary['selected_group_weight']}`.",
-            f"- Development accuracy: `{accuracy_first_summary['development']['hits']}/{accuracy_first_summary['development']['calls']}` (`{accuracy_first_summary['development']['accuracy']:.4%}`).",
-            f"- Confirmation accuracy: `{accuracy_first_summary['confirmation']['hits']}/{accuracy_first_summary['confirmation']['calls']}` (`{accuracy_first_summary['confirmation']['accuracy']:.4%}`).",
-            f"- Development temporal block-bootstrap P10: `{accuracy_first_summary['temporal_block_bootstrap']['development']['bootstrap_p10']:.4%}`.",
-            f"- Coverage versus fixed Top-15: `{accuracy_first_summary['coverage_vs_fixed_top15']:.4%}`.",
-            "- Confirmation and locked origins were not used to select its cap or group weight; the active model is unchanged.",
-        ]) + "\n",
-        encoding="utf-8",
-    )
+    atomic_write_metrics(summary, regime_adaptive_summary_path(root))
+    _write_experiment_report(experiment_root, settings, summary)
     return regime_adaptive_predictions_artifact(root)
 
 

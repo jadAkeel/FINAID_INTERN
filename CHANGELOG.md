@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Use the default L2 penalty for logistic regression so the same estimators
+  run on both the original scikit-learn version and versions without the
+  `penalty` argument.
+- Separate candidate selection, artifact checks and reporting in the adaptive
+  experiment. Both comparison arms now share the monthly coverage settings.
+- Encode undefined research metrics as JSON `null`. Reject non-finite
+  numbers in ordinary JSON writes before replacing an existing report.
 - Reject incomplete evaluation windows, missing provenance and inconsistent
   monthly counts before reporting accuracy.
 - Return a failure status from `check-project` when a required integrity

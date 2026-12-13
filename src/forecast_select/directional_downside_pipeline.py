@@ -19,7 +19,7 @@ from .directional_downside import (
     summarize_bidirectional_predictions,
 )
 from .io import read_yaml as _read_yaml
-from .io import atomic_write_json, atomic_write_parquet, sha256_file
+from .io import atomic_write_metrics, atomic_write_parquet, sha256_file
 from .schemas import validate_oof_columns
 from .uptrend_pipeline import (
     ROOT,
@@ -348,7 +348,7 @@ def _write_report(
     metrics = experiment_root / "metrics"
     metrics.mkdir(parents=True, exist_ok=True)
     candidate_search.to_csv(metrics / "candidate_search.csv", index=False)
-    atomic_write_json(summary, directional_downside_summary_path(root))
+    atomic_write_metrics(summary, directional_downside_summary_path(root))
     selected = summary["selected_parameters"]
     lines = [
         "# Directional Downside Selector",

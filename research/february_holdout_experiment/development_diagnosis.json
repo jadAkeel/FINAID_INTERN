@@ -347,7 +347,7 @@
       "std": 0.19107031636716296
     },
     "ungrouped": {
-      "autocorr1": NaN,
+      "autocorr1": null,
       "max": 0.0,
       "mean": 0.0,
       "min": 0.0,

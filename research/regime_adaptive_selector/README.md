@@ -1,6 +1,6 @@
 # Regime Adaptive Bidirectional Selector
 
-This non-promoting experiment combines the frozen Uptrend Selector, the ordinary Downside probability research, causal market stress, known shock continuation, and the current non-selected peer set.
+This experiment tests whether a downside model can improve the Uptrend ranking at the same monthly coverage. It uses market stress, past shocks and the behavior of indicators outside the initial selection.
 
 ## Behavior
 
@@ -16,8 +16,8 @@ This non-promoting experiment combines the frozen Uptrend Selector, the ordinary
 - Each non-selected indicator also gets a causal `nonselected_warning_score` and explainable warning reasons in the prediction artifact.
 - Candidate selection requires adequate Down evidence, non-negative hit delta in both internal tuning windows 120-149 and 150-179, and no loss on the declared Validation development window.
 - If no candidate passes that stability gate, the configured fallback keeps conservative Down calls enabled without forcing a Down quota or non-selected replacements.
-- The group and generalized-correlation overlays are development-stage changes selected after reviewing Tuning and Validation; Confirmation remains descriptive and only locked origins can provide a clean future test.
-- Locked origins 268-315 were not read.
+- Tuning and validation informed the group and correlation settings. Confirmation results are descriptive.
+- This experiment excludes origins 268 through 315. The [final evaluation](../final_locked_evaluation/PROTOCOL.md) used them separately.
 
 ## Result
 

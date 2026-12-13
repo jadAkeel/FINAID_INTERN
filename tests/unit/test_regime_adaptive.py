@@ -468,3 +468,30 @@ def test_candidate_must_hold_up_in_each_internal_tuning_window():
     assert unstable_row["qualifying"] is True
     assert unstable_row["stable_qualifying"] is False
     assert unstable_row["internal_2_hit_delta"] == -1
+
+
+def test_candidate_grid_preserves_order_and_parameter_types():
+    selection = {
+        "down_threshold_grid": ["0.60", "0.65"],
+        "down_margin_grid": [0],
+        "stress_trigger_grid": [0.5],
+        "maximum_down_share_grid": [0.5],
+        "regime_down_bonus_grid": [0.1],
+        "shock_down_bonus_grid": [0.1],
+        "replacement_margin_grid": [0.05],
+        "maximum_replacements_grid": ["0", "1"],
+    }
+    grid = regime_adaptive_pipeline._candidate_grid({"selection": selection})
+    assert [(row["down_threshold"], row["maximum_replacements"]) for row in grid] == [
+        (0.60, 0), (0.60, 1), (0.65, 0), (0.65, 1),
+    ]
+    assert all(isinstance(row["maximum_replacements"], int) for row in grid)
+
+
+def test_forward_breadth_options_distinguish_disabled_and_binary_modes():
+    options = regime_adaptive_pipeline._breadth_options
+    assert options({"forward_regime": {"enabled": False}}) == {}
+    assert options({"forward_regime": {"enabled": True, "expansion_threshold": 0.6}}) == {
+        "forward_breadth_cap_mode": "binary_15_or_20",
+        "forward_breadth_threshold": 0.6,
+    }

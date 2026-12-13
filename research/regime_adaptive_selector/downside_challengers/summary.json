@@ -63,7 +63,7 @@
         "late_tuning": {
           "calls": 0,
           "hits": 0,
-          "precision": NaN
+          "precision": null
         },
         "tuning": {
           "calls": 4,
@@ -73,7 +73,7 @@
         "validation": {
           "calls": 0,
           "hits": 0,
-          "precision": NaN
+          "precision": null
         }
       },
       "nonnegative_hit_deltas": true,

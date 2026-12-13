@@ -1,7 +1,9 @@
+import json
+
 import pandas as pd
 import pytest
 
-from forecast_select.io import load_workbook
+from forecast_select.io import atomic_write_json, atomic_write_metrics, load_workbook
 
 
 def test_load_workbook_can_stop_before_locked_rows(tmp_path):
@@ -28,3 +30,14 @@ def test_workbook_requires_indicators_with_finite_observations(tmp_path, indicat
     pd.DataFrame({"Dates": ["2026-05-29"], **indicators}).to_excel(path, index=False)
     with pytest.raises(ValueError, match="Indicator columns|Infinite values"):
         load_workbook(path)
+
+
+def test_undefined_metrics_are_null_and_invalid_writes_preserve_previous_file(tmp_path):
+    output = tmp_path / "summary.json"
+    atomic_write_metrics({"windows": [{"accuracy": 0.0, "precision": float("nan")}]}, output)
+    expected = {"windows": [{"accuracy": 0.0, "precision": None}]}
+    assert json.loads(output.read_text(encoding="utf-8")) == expected
+    with pytest.raises(ValueError):
+        atomic_write_json({"score": float("inf")}, output)
+    assert json.loads(output.read_text(encoding="utf-8")) == expected
+    assert list(tmp_path.iterdir()) == [output]

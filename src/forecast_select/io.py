@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -31,12 +32,29 @@ def atomic_write_json(payload: Any, path: str | Path) -> None:
     fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2, sort_keys=True, default=str)
+            json.dump(
+                payload, handle, indent=2, sort_keys=True, default=str, allow_nan=False
+            )
             handle.write("\n")
         os.replace(tmp, target)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def _metric_values(value: Any) -> Any:
+    """JSON has no NaN literal for undefined rates, e.g. precision with no calls."""
+    if isinstance(value, dict):
+        return {key: _metric_values(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_metric_values(item) for item in value]
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    return value
+
+
+def atomic_write_metrics(payload: dict, path: str | Path) -> None:
+    atomic_write_json(_metric_values(payload), path)
 
 
 def atomic_write_parquet(frame: pd.DataFrame, path: str | Path) -> None:

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .downside_risk import build_sudden_drop_labels
-from .io import atomic_write_json, load_workbook
+from .io import atomic_write_metrics, load_workbook
 from .regime_adaptive_pipeline import (
     _apply,
     _build_inputs,
@@ -187,7 +187,7 @@ def build_regime_adaptive_robustness(root: Path = ROOT) -> Path:
         "confirmation_used_for_selection": False,
         "current_selector_parameters": selected,
     }
-    atomic_write_json(summary, robustness_summary_path(root))
+    atomic_write_metrics(summary, robustness_summary_path(root))
     (output_root / "README.md").write_text(
         "\n".join([
             "# Regime Adaptive Robustness Study",

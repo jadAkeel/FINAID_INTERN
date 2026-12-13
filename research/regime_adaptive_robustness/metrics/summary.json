@@ -25,7 +25,7 @@
       "down_calls": 0,
       "down_hits": 0,
       "down_margin": 0.1,
-      "down_precision": NaN,
+      "down_precision": null,
       "down_threshold": 0.65,
       "hits": 395,
       "maximum_replacements": 0,
@@ -35,7 +35,7 @@
       "regime": "all",
       "replacement_calls": 0,
       "sudden_down_calls": 0,
-      "sudden_down_precision": NaN,
+      "sudden_down_precision": null,
       "sudden_drop_events": 34,
       "sudden_drop_recall": 0.0,
       "window": "180_219"
