@@ -326,7 +326,6 @@ def fit_downside_risk_model(
             "classifier",
             LogisticRegression(
                 C=logistic_c,
-                penalty="l2",
                 solver="lbfgs",
                 class_weight="balanced",
                 max_iter=max_iter,

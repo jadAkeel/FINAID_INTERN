@@ -100,7 +100,6 @@ def build_pipeline(features: list[str], c: float) -> Pipeline:
                 "classifier",
                 LogisticRegression(
                     C=c,
-                    penalty="l2",
                     solver="liblinear",
                     class_weight=None,
                     max_iter=1000,

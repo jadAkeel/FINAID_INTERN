@@ -66,7 +66,6 @@ def pipeline(c: float, class_weight, max_iter: int, seed: int):
                 "classifier",
                 LogisticRegression(
                     C=c,
-                    penalty="l2",
                     solver="liblinear",
                     class_weight=class_weight,
                     max_iter=max_iter,

@@ -279,7 +279,6 @@ def _model_pipeline(
             "classifier",
             LogisticRegression(
                 C=logistic_c,
-                penalty="l2",
                 solver="liblinear",
                 class_weight="balanced",
                 max_iter=max_iter,

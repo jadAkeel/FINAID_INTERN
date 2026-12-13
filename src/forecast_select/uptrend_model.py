@@ -79,7 +79,6 @@ def fit_uptrend_model(
             "classifier",
             LogisticRegression(
                 C=logistic_c,
-                penalty="l2",
                 solver="lbfgs",
                 max_iter=max_iter,
                 random_state=seed,

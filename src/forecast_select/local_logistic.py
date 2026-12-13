@@ -105,7 +105,6 @@ def _local_pipeline(
             "classifier",
             LogisticRegression(
                 C=logistic_c,
-                penalty="l2",
                 solver=solver,
                 max_iter=max_iter,
                 random_state=seed,
@@ -324,7 +323,6 @@ def fit_interaction_logistic_model(
         encoder=OneHotEncoder(handle_unknown="ignore", sparse_output=False),
         classifier=LogisticRegression(
             C=logistic_c,
-            penalty="l2",
             solver="lbfgs",
             max_iter=max_iter,
             random_state=seed,
