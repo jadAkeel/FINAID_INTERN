@@ -20,3 +20,11 @@ def test_load_workbook_can_stop_before_locked_rows(tmp_path):
 def test_load_workbook_rejects_nonpositive_maximum_position(tmp_path):
     with pytest.raises(ValueError, match="must be positive"):
         load_workbook(tmp_path / "unused.xlsx", maximum_position=0)
+
+
+@pytest.mark.parametrize("indicators", [{}, {"X1": [float("inf")]}])
+def test_workbook_requires_indicators_with_finite_observations(tmp_path, indicators):
+    path = tmp_path / "monthly.xlsx"
+    pd.DataFrame({"Dates": ["2026-05-29"], **indicators}).to_excel(path, index=False)
+    with pytest.raises(ValueError, match="Indicator columns|Infinite values"):
+        load_workbook(path)

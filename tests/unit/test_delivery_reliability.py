@@ -65,3 +65,23 @@ def test_available_history_is_unchanged_by_the_wrapper():
     assert historical_reliability_or_unavailable(
         history, replicates=200
     ) == historical_reliability(history, replicates=200)
+
+
+@pytest.mark.parametrize("defect", ["missing outcome", "duplicate", "wrong cap"])
+def test_invalid_selections_cannot_supply_a_reliability_estimate(defect):
+    history = _history()
+    history["indicator_id"] = history.groupby("origin_position").cumcount()
+    history["regime_cap"] = 15
+    if defect == "duplicate":
+        history.loc[0, "indicator_id"] = 1
+    elif defect == "wrong cap":
+        history.loc[0, "regime_cap"] = 16
+    else:
+        # Even with 15 scored rows left, losing an outcome biases the rate.
+        extra = history.iloc[[0]].assign(indicator_id=15, y_true=None)
+        history = pd.concat([history, extra], ignore_index=True)
+        history.loc[history["origin_position"].eq(180), "regime_cap"] = 16
+
+    result = historical_reliability_or_unavailable(history)
+    assert result["available"] is False
+    assert "observed_accuracy" not in result

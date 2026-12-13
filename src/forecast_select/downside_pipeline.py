@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 from sklearn.metrics import (
     average_precision_score,
     brier_score_loss,
@@ -23,6 +22,7 @@ from .downside_risk import (
     predict_downside_probability,
     summarize_gate_predictions,
 )
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, atomic_write_parquet, sha256_file
 from .schemas import validate_oof_columns
 from .uptrend_pipeline import (
@@ -37,11 +37,6 @@ from .validation import (
     causal_training_rows,
     latest_available_target_origin,
 )
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
 
 
 def _risk_configuration_hash(root: Path) -> str:

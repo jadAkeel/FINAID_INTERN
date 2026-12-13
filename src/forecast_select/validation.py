@@ -74,3 +74,25 @@ def assert_target_alignment(targets: pd.DataFrame, frame: pd.DataFrame) -> None:
         expected = int(future > current)
         if int(row.y_true) != expected:
             raise AssertionError("Target alignment mismatch")
+
+
+def validate_selected_calls(selected: pd.DataFrame, origins: set[int]) -> None:
+    """Require a complete evaluation window before counting correct calls."""
+    if set(selected["origin_position"]) != origins:
+        raise ValueError("Selected calls must cover every month in the window")
+    if not selected["y_true"].isin([0, 1]).all():
+        raise ValueError("Selected calls require binary outcomes")
+    if not selected["predicted_direction"].isin(["Up", "Down"]).all():
+        raise ValueError("Selected calls require an Up or Down direction")
+    counts = selected.groupby("origin_position")["origin_position"].transform("size")
+    if not counts.between(15, 20).all():
+        raise ValueError("Monthly coverage must stay within 15–20")
+
+    # Older reliability summaries contain only the direction and outcome.
+    if "indicator_id" in selected and (
+        selected["indicator_id"].isna().any()
+        or selected.duplicated(["origin_position", "indicator_id"]).any()
+    ):
+        raise ValueError("Selected indicators must be unique within each month")
+    if "regime_cap" in selected and not counts.eq(selected["regime_cap"]).fillna(False).all():
+        raise ValueError("Selected count does not match the monthly cap")

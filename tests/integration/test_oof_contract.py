@@ -2,6 +2,14 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
+
+from forecast_select.active_model import (
+    _validate_active_predictions,
+    _validate_source_status,
+)
+from forecast_select.io import read_yaml
+from forecast_select.regime_adaptive_pipeline import regime_adaptive_status
 
 from forecast_select.project import check_project
 from forecast_select.schemas import validate_oof_columns
@@ -87,3 +95,43 @@ def test_candidate_portfolio_has_one_artifact_per_model_family():
     assert not active["source_experiment_artifact"].astype(str).str.contains(
         "archive/"
     ).any()
+
+
+@pytest.mark.parametrize(
+    "defect, reason",
+    [
+        ("lost month", "every month"),
+        ("direction", "Up or Down"),
+        ("outcome", "binary outcomes"),
+        ("hash", "data hash"),
+        ("locked flag", "locked evaluation"),
+        ("cap", "monthly cap"),
+    ],
+)
+def test_incomplete_active_results_are_rejected(defect, reason):
+    settings = read_yaml(Path("configs/active_model.yaml"))
+    frame = pd.read_parquet(settings["active_artifact"])
+    row = frame.index[frame["accepted"]][0]
+    if defect == "lost month":
+        frame = frame[frame["origin_position"].ne(180)]
+    elif defect == "direction":
+        frame.loc[row, "predicted_direction"] = None
+    elif defect == "outcome":
+        frame.loc[row, "y_true"] = None
+    elif defect == "hash":
+        frame.loc[row, "data_hash"] = None
+    elif defect == "locked flag":
+        frame["locked_evaluation_read"] = frame["locked_evaluation_read"].astype("boolean")
+        frame.loc[row, "locked_evaluation_read"] = pd.NA
+    else:
+        frame.loc[row, "regime_cap"] = 1
+
+    with pytest.raises((AssertionError, ValueError), match=reason):
+        _validate_active_predictions(frame, settings, Path.cwd())
+
+
+def test_stale_predictions_and_summary_cannot_validate_each_other():
+    stale = dict(regime_adaptive_status(), config_hash="old")
+    predictions = pd.DataFrame({"config_hash": ["old"]})
+    with pytest.raises(AssertionError, match="stale"):
+        _validate_source_status(predictions, stale, Path.cwd())

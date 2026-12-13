@@ -4,7 +4,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
 from .features import build_feature_panel
 from .indicator_selection import (
@@ -12,17 +11,13 @@ from .indicator_selection import (
     select_top_indicators,
     without_self_loops,
 )
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, load_workbook, sha256_file
 from .uptrend_model import fit_uptrend_model, predict_uptrend_probability
 from .validation import causal_training_rows
 
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
 
 
 def build_direct_horizon_targets(

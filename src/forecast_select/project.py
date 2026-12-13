@@ -3,14 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from .active_model import active_model_artifact, active_model_status
 from .directional_downside_pipeline import (
     directional_downside_predictions_artifact,
     directional_downside_status,
 )
-from .io import atomic_write_json, load_workbook, sha256_file
+from .io import atomic_write_json, load_workbook, read_yaml, sha256_file
 from .targets import build_targets
 from .uptrend_pipeline import (
     active_model_artifact as uptrend_model_artifact,
@@ -25,14 +23,12 @@ LOCKED_EVALUATION_SHA256 = (
 
 
 def read_config(root: Path = ROOT) -> dict:
-    with (root / "configs/config.yaml").open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
+    return read_yaml(root / "configs/config.yaml")
 
 
 def audit_data(root: Path = ROOT) -> Path:
     config = read_config(root)
-    with (root / "configs/uptrend_model.yaml").open(encoding="utf-8") as handle:
-        model_settings = yaml.safe_load(handle)
+    model_settings = read_yaml(root / "configs/uptrend_model.yaml")
     source = root / config["data_path"]
     frame = load_workbook(source)
     targets = build_targets(frame)

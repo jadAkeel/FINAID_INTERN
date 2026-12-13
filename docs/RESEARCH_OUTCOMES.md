@@ -1,38 +1,37 @@
 # Research outcomes
 
-## Accuracy ceiling (2026-09-23)
+## What the final test showed
 
-This is the finding that frames every other result. At the active model's own call count
-and universe, over all 147 non-locked months
-([`research/oracle_headroom/`](../research/oracle_headroom/README.md)):
+The [held-out comparison](../research/final_locked_evaluation/PROTOCOL.md)
+covered 48 months. The adaptive selector scored 60.97% (492/807), the
+Uptrend baseline scored 61.81% (445/720), and the historical frequency rule
+scored 60.56% (436/720). With different call counts and substantial variation
+between months, this comparison provides little evidence that the adaptive
+model improves accuracy over the simpler rules.
 
-| | Accuracy |
-|---|---:|
-| Active model | **62.44%** |
-| Hindsight oracle that knows every indicator's true long-run Up-rate | 62.71% |
-| Hindsight oracle that also knows how drift shifted in each window | 64.36% |
-| Active model's picks with perfect market-direction timing | 77.13% |
+## What limited performance in development
 
-- **Indicator choice is solved.** The model is within 0.27 points of the long-run drift
-  oracle. Better base-rate estimators cannot add more than about 0.3 points. The registry's
-  window, shrinkage, ensemble, and seasonal variants all land within noise, which is
-  consistent with this.
-- **The model stack is real, not a base-rate rule.** Paired at the model's own call count,
-  ranking by its prior alone loses 13 hits on Tuning and 13 on Confirmation, with block-bootstrap
-  intervals below zero, and gains 1 on Validation
-  ([`research/seasonal_prior/`](../research/seasonal_prior/README.md), control arm).
-- **The remaining headroom is market timing, and it is not forecastable here.** 54 of 147 months
-  are broad-down months. The model's breadth forecast scores AUC 0.52 for them, and realized
-  breadth autocorrelation is −0.04. A month-level Down signal would need 61% precision to break
-  even against a 36.7% base rate. That is why Down calls are rare (11 in 147 months, 7 correct)
-  and why every Down-replacement design below lost hits.
-- **There is no calendar seasonality.** The existing `direction_lag_12` feature sits two months
-  off the target's season, so this was tested directly in a pre-registered experiment. Split-half
-  reliability between even and odd years was r = 0.006, and the overlay lost hits in all three
-  windows.
+A [hindsight analysis](../research/oracle_headroom/README.md) kept the
+selector's monthly call count fixed across 147 development months.
 
-On anonymous price histories alone, about 62–64% is the ceiling. A future claim of a large gain
-should first show breadth-forecasting skill above AUC 0.5.
+| Selection rule | Accuracy |
+| --- | ---: |
+| Adaptive model | 62.44% |
+| True long-run Up frequency known in advance | 62.71% |
+| Changes in frequency by window also known in advance | 64.36% |
+| Adaptive choices with perfect market-direction timing | 77.13% |
+
+The last three rows use information that was unavailable at prediction time.
+They show how sensitive this sample was to broad declines. They cannot
+establish a ceiling on future performance. The breadth model's AUC was
+0.52 for the 54 broad-down months. The adaptive selector issued only 11
+Down calls and got seven right.
+
+A [seasonality study](../research/seasonal_prior/README.md) found little
+consistency across even and odd years (r = 0.006). Adding a seasonal
+adjustment reduced hits in all three development windows. Ranking by the
+prior alone cost 13 hits on tuning and 13 on confirmation, with a gain of
+one on validation.
 
 ## Down V2/V3
 

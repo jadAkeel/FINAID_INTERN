@@ -3,21 +3,19 @@ from __future__ import annotations
 from pathlib import Path
 
 import pandas as pd
-import yaml
 
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, atomic_write_parquet, sha256_file
 from .regime_adaptive_pipeline import (
     ROOT,
+    _configuration_hash,
     build_regime_adaptive_selector,
     regime_adaptive_predictions_artifact,
     regime_adaptive_status,
+    regime_adaptive_summary_path,
 )
 from .schemas import validate_oof_columns
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
+from .validation import validate_selected_calls
 
 
 def active_model_artifact(root: Path = ROOT) -> Path:
@@ -59,49 +57,46 @@ def _validate_active_predictions(
     validate_oof_columns(predictions.columns.tolist())
     if predictions.empty:
         raise AssertionError("Active model artifact is empty")
-    if predictions["locked_evaluation_read"].fillna(False).astype(bool).any():
+    if not predictions["locked_evaluation_read"].isin([False]).all():
         raise AssertionError("Active model must not read the locked evaluation")
-    if int(predictions["origin_position"].max()) >= int(settings["locked_origins"][0]):
-        raise AssertionError("Active model artifact crosses the locked boundary")
-    if set(predictions["model_id"].dropna().astype(str).unique()) != {
-        settings["model_id"]
-    }:
+    if not predictions["model_id"].isin([settings["model_id"]]).all():
         raise AssertionError("Active model id does not match active_model.yaml")
-    if not predictions["active_model"].fillna(False).astype(bool).all():
+    if not predictions["active_model"].isin([True]).all():
         raise AssertionError("Active model artifact is missing its activation marker")
-    if not predictions["activation_status"].eq(
-        settings["activation_status"]
-    ).all():
+    if not predictions["activation_status"].isin([settings["activation_status"]]).all():
         raise AssertionError("Active model activation status is inconsistent")
-    if not predictions["predicted_direction"].dropna().isin({"Up", "Down"}).all():
+    if not predictions["predicted_direction"].dropna().isin(["Up", "Down"]).all():
         raise AssertionError("Active model contains an unsupported direction")
+    if not predictions["accepted"].isin([True, False]).all():
+        raise AssertionError("Every prediction needs a selection decision")
 
-    selected = predictions[predictions["accepted"].fillna(False).astype(bool)]
-    monthly = selected.groupby("origin_position")["indicator_id"].agg(
-        ["count", "nunique"]
-    )
-    if monthly.empty or not monthly["count"].eq(monthly["nunique"]).all():
-        raise AssertionError("Active model must select unique indicators each month")
-    if not monthly["count"].between(15, 20).all():
-        raise AssertionError("Active model must select between 15 and 20 indicators")
-    if not set(monthly["count"].unique()).issubset({15, 16, 17, 18, 19, 20}):
-        raise AssertionError("Active model cap must be in 15..20")
+    windows = settings["evaluation_windows"].values()
+    origins = {month for start, end in windows for month in range(start, end + 1)}
+    if max(origins) >= settings["locked_origins"][0]:
+        raise AssertionError("Active model windows cross the locked boundary")
+    if not predictions["origin_position"].isin(origins).all():
+        raise AssertionError("Prediction outside the configured evaluation windows")
+    selected = predictions.loc[predictions["accepted"].astype(bool)]
+    if "regime_cap" not in selected:
+        raise AssertionError("Active model has no monthly cap")
+    validate_selected_calls(selected, origins)
 
     project = _read_yaml(root / "configs/config.yaml")
     expected_data_hash = sha256_file(root / project["data_path"])
-    if set(predictions["data_hash"].dropna().astype(str).unique()) != {
-        expected_data_hash
-    }:
+    if not predictions["data_hash"].isin([expected_data_hash]).all():
         raise AssertionError("Active model data hash does not match the input workbook")
 
 
 def _validate_source_status(
     predictions: pd.DataFrame,
     source_status: dict,
+    root: Path,
 ) -> None:
-    expected = source_status.get("config_hash")
-    actual = set(predictions["config_hash"].dropna().astype(str).unique())
-    if not expected or actual != {str(expected)}:
+    cap = None if source_status["dynamic_cap"] else int(source_status["effective_cap"])
+    expected = _configuration_hash(root, cap)
+    if source_status.get("config_hash") != expected or not predictions[
+        "config_hash"
+    ].isin([expected]).all():
         raise AssertionError(
             "Active model artifact is stale relative to the regime research config"
         )
@@ -169,17 +164,11 @@ def _write_active_report(
 def build_active_model(root: Path = ROOT) -> Path:
     settings = _read_yaml(root / "configs/active_model.yaml")
     source = regime_adaptive_predictions_artifact(root)
-    try:
-        source_status = regime_adaptive_status(root)
-    except FileNotFoundError:
+    if not source.exists() or not regime_adaptive_summary_path(root).exists():
         build_regime_adaptive_selector(root)
-        source_status = regime_adaptive_status(root)
-    if not source.exists():
-        build_regime_adaptive_selector(root)
-        source_status = regime_adaptive_status(root)
+    source_status = regime_adaptive_status(root)
 
     predictions = pd.read_parquet(source)
-    predictions = predictions.copy()
     predictions["active_model"] = True
     predictions["activation_status"] = settings["activation_status"]
     predictions["activation_basis"] = settings["activation_basis"]
@@ -188,7 +177,7 @@ def build_active_model(root: Path = ROOT) -> Path:
     )
     predictions["source_experiment_artifact"] = settings["source_artifact"]
     _validate_active_predictions(predictions, settings, root)
-    _validate_source_status(predictions, source_status)
+    _validate_source_status(predictions, source_status, root)
     atomic_write_parquet(predictions, active_model_artifact(root))
     _write_active_report(predictions, source_status, settings, root)
     return active_model_artifact(root)
@@ -206,5 +195,5 @@ def active_model_status(root: Path = ROOT) -> dict:
     predictions = pd.read_parquet(output)
     _validate_active_predictions(predictions, settings, root)
     source_status = regime_adaptive_status(root)
-    _validate_source_status(predictions, source_status)
+    _validate_source_status(predictions, source_status, root)
     return _write_active_report(predictions, source_status, settings, root)

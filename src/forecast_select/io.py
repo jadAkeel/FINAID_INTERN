@@ -7,7 +7,14 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
+import yaml
+
+
+def read_yaml(path: Path) -> dict:
+    with path.open(encoding="utf-8") as handle:
+        return yaml.safe_load(handle)
 
 
 def sha256_file(path: str | Path) -> str:
@@ -56,7 +63,7 @@ def load_workbook(
         raise ValueError("Expected a non-empty Sheet1 whose first column is Dates")
     frame["Dates"] = pd.to_datetime(frame["Dates"], errors="raise")
     indicators = [str(c) for c in frame.columns[1:]]
-    if indicators != [f"X{i}" for i in range(1, len(indicators) + 1)]:
+    if not indicators or indicators != [f"X{i}" for i in range(1, len(indicators) + 1)]:
         raise ValueError("Indicator columns must be contiguous X1..Xn")
     if frame["Dates"].duplicated().any() or not frame["Dates"].is_monotonic_increasing:
         raise ValueError("Dates must be sorted and unique")
@@ -71,6 +78,8 @@ def load_workbook(
         nonnumeric = frame[column].notna() & numeric.isna()
         if nonnumeric.any():
             raise ValueError(f"Non-numeric values found in {column}")
+        if np.isinf(numeric).any():
+            raise ValueError(f"Infinite values found in {column}")
         frame[column] = numeric.astype(float)
     frame["period"] = periods.astype(str)
     frame["position"] = range(1, len(frame) + 1)

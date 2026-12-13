@@ -14,7 +14,7 @@ Strict temporal windows are enforced across all evaluations:
 - **Tuning**: Origins `120` to `179` (60 months)
 - **Validation**: Origins `180` to `219` (40 months)
 - **Confirmation**: Origins `220` to `266` (47 months)
-- **Locked Evaluation**: Origins `268` to `315` are **strictly locked and untouched**.
+- **Locked Evaluation**: Origins `268` to `315` were excluded from this comparison. The [separate final evaluation](../final_locked_evaluation/PROTOCOL.md) has since used these months.
 - **Excluded**: Origin `267` is excluded by protocol. Any origin $\ge 267$ is rejected with a hard error.
 
 ### 3. Tuning-Only Selection and Calibration

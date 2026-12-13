@@ -2,14 +2,16 @@
 
 ## Active model decision
 
-The Regime Adaptive Bidirectional Selector is the owner-promoted active model.
-It was activated to support both Up and Down directions while the Uptrend
-Selector remains the reproducible baseline. This product decision is recorded
-separately from the research gate: Validation accuracy was 60.00%, the research
-promotion gate did not pass, and the locked origins 268 through 315 remain
-unread.
+The default selector supports both Up and Down calls. It made
+[395 correct calls out of 675](../reports/model_performance.json) on validation
+(58.52%) and missed the research criteria for promotion. The project retained
+it for its ability to issue Down calls.
 
-## Uptrend Selector baseline
+The [final evaluation](../research/final_locked_evaluation/PROTOCOL.md) used
+origins 268 through 315 once, on September 23, 2026. The adaptive selector
+scored 492/807 and the Uptrend baseline scored 445/720. The training and
+selection routines still exclude this window. Future experiments need a fresh
+holdout for an independent result.
 
 ## Target
 
@@ -25,7 +27,9 @@ The project uses a one-month observation lag:
 - a target at origin `s` needs the value at `s+1`;
 - training labels and rolling indicator history therefore stop at `t-2`.
 
-## Structured Logistic model
+## Uptrend baseline
+
+### Logistic model
 
 One regularized Logistic model is trained across all eligible indicators. Its
 inputs include:
@@ -42,7 +46,7 @@ inputs include:
 The model is global: it learns from all indicators while retaining each
 indicator's identity.
 
-## Signed correlation propagation
+### Signed correlation propagation
 
 A signed graph is estimated from historical indicator changes through origin
 119 and then frozen. Positive and negative correlations propagate the Logistic
@@ -54,7 +58,7 @@ The graph probability is blended equally with each indicator's trailing
 48-label Up rate. Only labels available through `t-2` are used. The 15 highest
 scores are selected each month.
 
-## Registered evidence
+### Baseline results
 
 The model reproduced 926 correct calls out of 1,500 (`61.73%`) on Selection
 origins 120 through 219. All selected calls are Up. The preserved locked
@@ -108,18 +112,19 @@ The selected rule used a breadth threshold of `0.45` and roles `X44` and
 change. The experiment is not promoted. The role labels describe observed
 behavior only because the source workbook does not provide indicator names.
 
-## Experimental Regime Adaptive Selector
+## Regime Adaptive Selector
 
-The adaptive path makes 15 calls normally and expands to 20 only when a
-walk-forward market-breadth forecast is at least `0.65`. That forecast uses
-structured panel aggregates through `t-1` and targets through `t-2`; the old
-descriptive stress-to-cap mapping is retained only as a disabled fallback.
+The [configured policy](../configs/regime_adaptive_selector.yaml) uses a
+walk-forward forecast of market breadth. At or below 0.52 the model makes
+15 calls. At or above 0.68 it makes 20. Between the two it interpolates
+linearly and rounds to the nearest integer. The older binary threshold of
+0.65 belongs to a separate experiment. The breadth forecast uses features
+through `t-1` and training labels through `t-2`.
+
 Expansion-only ranks 16-20 remain Up because their admission is conditioned on
 a broad-Up forecast. The path excludes `X16`, replaces the frozen graph with a
 causal rolling 48-month signed graph, and adds a 12-month asset-group
-relative-strength overlay whose labels stop at `t-2`. Its guarded Down fallback
-did not pass every research stability gate; its activation is the separate
-owner-directed product decision documented above.
+relative-strength overlay whose labels stop at `t-2`. The fallback allows a Down call within the selected pool.
 
 A separate fixed-coverage accuracy path searches Development origins 120-219
 over causal group weights while enforcing exactly 15 calls per month. Caps

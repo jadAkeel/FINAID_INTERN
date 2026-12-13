@@ -21,7 +21,8 @@ The repository is organized into three deliberate layers:
 
 - The active model is an explicit owner product decision, not a passed research
   promotion.
-- Reported metrics come only from registered non-locked evaluation windows.
+- The CLI reports development metrics. The separate [holdout results](../research/final_locked_evaluation/metrics/locked_result.json)
+  cover June 2022 through May 2026. The evaluation has already taken place.
 - Locked origins 268–315 remain isolated and must not be used for model tuning.
 - The full history of accepted, rejected, superseded, and contaminated work is
   recorded in `docs/EXPERIMENT_REGISTRY.md` and
@@ -33,14 +34,18 @@ From a clean Python 3.11+ environment:
 
 ```powershell
 python -m pip install -e ".[dev]"
-python -m ruff check src tests research/down_v2 research/down_v3
+python -m ruff check src tests research
 python -m pytest
 python -m pytest research/down_v3/audit/test_reconciliation.py
 python -m forecast_select build-uptrend-model
 python -m forecast_select build-model
 python -m forecast_select check-project
 python -m forecast_select show-results
+python -m forecast_select forecast-next-three
 ```
 
-Do not treat generated output as verified until these commands pass on the
-exact commit being delivered.
+Run these commands on the revision you plan to use. `check-project` writes
+`reports/project_status.json` and returns a failure status if the active
+model or baseline is unavailable, the registered baseline result differs,
+or the audit file fails its integrity check. A rejected research candidate
+does not make the delivery check fail.

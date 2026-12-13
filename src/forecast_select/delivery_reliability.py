@@ -5,6 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .validation import validate_selected_calls
+
 
 def historical_reliability(
     predictions: pd.DataFrame,
@@ -26,10 +28,8 @@ def historical_reliability(
     selected = predictions.loc[
         predictions["accepted"].fillna(False).astype(bool)
         & predictions["origin_position"].between(first_origin, last_origin)
-        & predictions["y_true"].notna()
     ].copy()
-    if not selected["predicted_direction"].isin({"Up", "Down"}).all():
-        raise ValueError("Selected directions must be Up or Down")
+    validate_selected_calls(selected, set(range(first_origin, last_origin + 1)))
     selected["hit"] = np.where(
         selected["predicted_direction"].eq("Up"),
         selected["y_true"].eq(1),
@@ -38,11 +38,6 @@ def historical_reliability(
     monthly = selected.groupby("origin_position", sort=True)["hit"].agg(
         ["sum", "count"]
     )
-    expected = np.arange(first_origin, last_origin + 1)
-    if not np.array_equal(monthly.index.to_numpy(dtype=int), expected):
-        raise ValueError("Historical reliability requires every month in the window")
-    if not monthly["count"].between(15, 20).all():
-        raise ValueError("Historical monthly coverage must stay within 15–20")
     n_months = len(monthly)
     block_months = min(block_months, n_months)
     rng = np.random.default_rng(seed)

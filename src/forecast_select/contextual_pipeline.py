@@ -6,13 +6,13 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
 from .contextual_defensive import (
     apply_contextual_defensive_selector,
     build_causal_market_regime,
     contextual_selection_summary,
 )
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, atomic_write_parquet, sha256_file
 from .schemas import validate_oof_columns
 from .uptrend_pipeline import (
@@ -22,11 +22,6 @@ from .uptrend_pipeline import (
     build_active_model,
     build_uptrend_predictions,
 )
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
 
 
 def _context_configuration_hash(root: Path) -> str:

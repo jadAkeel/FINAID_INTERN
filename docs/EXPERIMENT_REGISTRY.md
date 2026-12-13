@@ -1,6 +1,12 @@
 # Experiment Registry
 
-Last updated: 2026-09-21
+Last reviewed on December 13, 2026.
+
+The [final evaluation](../research/final_locked_evaluation/PROTOCOL.md)
+used origins 268 through 315 on September 23, 2026. References to unread
+months below describe the data available to each experiment at the time.
+The project has since seen those outcomes.
+
 Authoritative Negative Results Companion: [`docs/SELECTION_GROUP_FAILED_REGISTRY.md`](SELECTION_GROUP_FAILED_REGISTRY.md)  
 Quarantine Record: [`archive/research/agent_selection_group_trials_2026-08-29/QUARANTINE_NOTICE.md`](../archive/research/agent_selection_group_trials_2026-08-29/QUARANTINE_NOTICE.md)
 
@@ -18,7 +24,7 @@ experiments or new performance evidence.
 Each experiment entry records:
 - **Hypothesis**: The scientific/modeling claim being tested.
 - **Status**:
-  - `active`: The owner-promoted operational model generating current production forecasts.
+  - `active`: The default model for the bundled workbook.
   - `baseline`: The frozen, reproducible reference baseline.
   - `active_research`: An active research exploration, diagnostic tool, or experimental infrastructure under evaluation.
   - `rejected`: An experiment evaluated under non-locked walk-forward gates and formally rejected for promotion.
@@ -42,7 +48,7 @@ treated as evidence that an experiment passed or failed.
 ## 1. Production Models & Baselines
 
 ### 1.1 Regime Adaptive Bidirectional Selector (`forward_breadth_dynamic_cap_v3`)
-- **Hypothesis**: Dynamic 15–20 monthly selection cap conditioned on walk-forward market-breadth forecast (breadth >= 0.65 expands selection from 15 to 20), combined with causal rolling 48-month signed correlation graph, 12-month asset-group relative-strength overlay (weight 0.25), and guarded Down fallback.
+- **Hypothesis**: Dynamic 15–20 monthly selection cap conditioned on walk-forward market-breadth forecast (linear interpolation from 15 at 0.52 to 20 at 0.68, rounded to the nearest integer), combined with causal rolling 48-month signed correlation graph, 12-month asset-group relative-strength overlay (weight 0.25), and guarded Down fallback.
 - **Status**: `active`
 - **Code Paths**: `src/forecast_select/regime_adaptive.py`, `src/forecast_select/regime_adaptive_pipeline.py`, `src/forecast_select/active_model.py`
 - **Config Paths**: `configs/active_model.yaml`, `configs/regime_adaptive_selector.yaml`
@@ -53,7 +59,7 @@ treated as evidence that an experiment passed or failed.
   - Validation (180–219): Accuracy 58.52% (395/675), Selection AUC 0.4015, Directional AUC 0.5094
   - Confirmation (220–266): Accuracy 63.58% (508/799), Selection AUC 0.4411, Directional AUC 0.5380
 - **Rejection / Decision Reason**: Owner-promoted product decision to support bidirectional Up/Down forecasting. The research promotion gate did not formally pass (Validation accuracy < 65%, Selection AUC < 0.50).
-- **Leakage & Holdout Warning**: Features use observations `<= t-1`; training labels stop at `t-2`. Locked evaluation origins 268–315 remain strictly unread.
+- **Leakage & Holdout Warning**: Features use observations `<= t-1`; training labels stop at `t-2`. The development pipeline excludes origins 268–315. The separate final evaluation scored 492/807 on those months.
 - **Reproduction Command**: `python -m forecast_select build-model` / `python -m forecast_select show-results`
 
 ### 1.2 Uptrend Selector Baseline (`uptrend_logistic`)
@@ -244,7 +250,7 @@ rebuild from overwriting the public active-model report.
 - **Frozen Configuration**: Two-step differenced formulation. At origin `t` the series is differenced only within the causal cutoff `t-1`; Chronos-2 forecasts 2 steps, and step-2 quantiles `[0.10 … 0.90]` are interpolated piecewise-linearly to give `P(Up) = 1 - F(0)`, clipped to `[0.001, 0.999]`. Platt calibration is prequential on Tuning 120–179 (fit strictly through `t-2`, minimum 12 origins, both classes required) and then frozen at origin `178` for Validation and Confirmation. The blend weight `w ∈ {0.0, 0.25, 0.5, 0.75, 1.0}` minimizes Brier on Tuning out-of-fold rows only, ties preferring `w = 1.0`; the selected weight was **0.75**, favoring the active model. Seed `20260727`.
 - **Observed Metrics**: Matched-coverage hit deltas versus the active model are negative in every window — Tuning −15 (671 vs 686), Validation −16 (379 vs 395), Confirmation −12 (496 vs 508) — with origin-blocked bootstrap p10 of −23, −28, and −23. On common eligible rows the calibrated Chronos probability beats the active model on Validation accuracy (0.5355 vs 0.5246) and calibration (ECE 0.0314 vs 0.0589), but that advantage does not survive selection at matched coverage.
 - **Rejection / Decision Reason**: The non-locked gate fails three of five criteria: `validation_hit_delta_positive`, `validation_bootstrap_p10_nonnegative`, and `confirmation_hit_delta_nonnegative`. Only `validation_blend_brier_improves_active` and `no_locked_reads` pass. `promotion_eligible` is `False` and `active_model_changed` is `False`.
-- **Secondary Findings**: Better probability calibration did not convert into better selected calls. Chronos-2 is pre-trained on broad public corpora that may include these macro series, so historical backtest strength cannot by itself support promotion; genuine out-of-sample evidence requires live forward tracking or post-release paper trading. Promotion additionally requires a locked evaluation that has not been run.
+- **Secondary Findings**: Better probability calibration did not convert into better selected calls. Chronos-2 is pre-trained on broad public corpora that may include these macro series, so historical backtest strength cannot by itself support promotion; genuine out-of-sample evidence requires live forward tracking or post-release paper trading. Testing the blend independently would require a new holdout.
 - **Post-hoc Uses of the Calibration (2026-09-23, exploratory)**: The check asked whether the better calibration could help anywhere else, without replacing the selector. It was run after the locked window was consumed, on already-viewed origins 120–266, so it is descriptive only. Script: `research/chronos_zero_shot/post_hoc_uses.py`; output: `metrics/post_hoc_uses.csv`. None of the three uses worked:
   1. *Market timing*: the monthly mean Chronos P(Up) predicts no broad-down months. Its AUC was 0.40, 0.50, and 0.46 by window.
   2. *Per-call reliability*: Chronos agrees with 99% of production's Up calls, so agreement carries no information. Its AUC on those calls was 0.49, 0.48, and 0.49.

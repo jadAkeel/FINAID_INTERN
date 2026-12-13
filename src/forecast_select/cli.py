@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .active_model import active_model_status, build_active_model
@@ -25,11 +26,10 @@ from .uptrend_pipeline import (
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="forecast-select",
-        description="Readable monthly directional forecasting research pipeline",
+        description="Forecast monthly indicator directions and verify saved results",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # Production Core Commands
     sub.add_parser("audit-data", help="Validate and profile the input workbook")
     sub.add_parser(
         "build-model",
@@ -58,7 +58,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("check-project", help="Check active artifact integrity")
 
-    # Research / Experimental Compatibility Routes (deferred execution)
+    # Keep older scripts working without importing the research pipelines.
     register_research_subparsers(sub, deprecated_prefix=True)
 
     return parser
@@ -78,14 +78,24 @@ def main(argv: list[str] | None = None) -> int:
         print(build_uptrend_model(root))
     elif args.command == "show-uptrend-results":
         print(json.dumps(uptrend_model_status(root), indent=2, sort_keys=True))
-    elif args.command == "forecast-next-three":
+    elif args.command in {"forecast-next-three", "forecast-regime-next-three"}:
         print(write_regime_adaptive_next_three_forecast(root))
     elif args.command == "forecast-uptrend-next-three":
         print(write_uptrend_next_three_forecast(root))
-    elif args.command == "forecast-regime-next-three":
-        print(write_regime_adaptive_next_three_forecast(root))
     elif args.command == "check-project":
-        print(check_project(root))
+        report = check_project(root)
+        print(report)
+        checks = json.loads(report.read_text(encoding="utf-8"))
+        required = (
+            "active_model_ready",
+            "uptrend_baseline_ready",
+            "registered_result_matches",
+            "locked_evaluation_preserved",
+        )
+        failed = [key for key in required if checks.get(key) is not True]
+        if failed:
+            print("Project checks failed: " + ", ".join(failed), file=sys.stderr)
+            return 1
     elif args.command in RESEARCH_COMMANDS:
         return execute_research_command(args.command, args, root)
     else:

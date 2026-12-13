@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
 from .directional_downside import summarize_bidirectional_predictions
 from .directional_downside_pipeline import (
@@ -21,6 +20,7 @@ from .contextual_pipeline import (
     build_contextual_defensive_selector,
     contextual_predictions_artifact,
 )
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, atomic_write_parquet, sha256_file
 from .schemas import validate_oof_columns
 from .unified_controller import (
@@ -28,11 +28,6 @@ from .unified_controller import (
     summarize_unified_predictions,
 )
 from .uptrend_pipeline import ROOT
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
 
 
 def unified_experiment_root(root: Path = ROOT) -> Path:

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Reject incomplete evaluation windows, missing provenance and inconsistent
+  monthly counts before reporting accuracy.
+- Return a failure status from `check-project` when a required integrity
+  check fails. The JSON report keeps the same fields.
+- Share YAML loading across the forecasting pipelines and keep calibration
+  test outputs in a temporary directory.
+- Reconcile the development and final results with the saved reports, and
+  document the graduated monthly selection rule.
+
+### Earlier changes
+
 - added the Local / Indicator-Specific Logistic Regression research branch
   (`local_logistic_selector`): per-indicator local logistic models,
   Global/Local fixed and sample-size-aware shrinkage, and an

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from forecast_select import cli
@@ -26,3 +27,19 @@ def test_default_forecast_command_uses_regime_adaptive_writer(
 
     assert cli.main(["forecast-next-three"]) == 0
     assert "regime_adaptive_next_three_forecast.json" in capsys.readouterr().out
+
+
+def test_check_project_reports_integrity_failure(tmp_path, monkeypatch, capsys):
+    report = tmp_path / "project_status.json"
+    report.write_text(json.dumps({
+        "active_model_ready": True,
+        "uptrend_baseline_ready": True,
+        "registered_result_matches": True,
+        "locked_evaluation_preserved": False,
+    }), encoding="utf-8")
+    monkeypatch.setattr(cli, "check_project", lambda root: report)
+
+    assert cli.main(["check-project"]) == 1
+    output = capsys.readouterr()
+    assert str(report) in output.out
+    assert "locked_evaluation_preserved" in output.err

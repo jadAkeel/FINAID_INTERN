@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
 from .correctness_calibration import apply_correctness_semantics
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
@@ -19,6 +18,7 @@ from .directional_downside import (
     predict_directional_downside,
     summarize_bidirectional_predictions,
 )
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, atomic_write_parquet, sha256_file
 from .schemas import validate_oof_columns
 from .uptrend_pipeline import (
@@ -33,11 +33,6 @@ from .validation import (
     causal_training_rows,
     latest_available_target_origin,
 )
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
 
 
 def directional_downside_experiment_root(root: Path = ROOT) -> Path:

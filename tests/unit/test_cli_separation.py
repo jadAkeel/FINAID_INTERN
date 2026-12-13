@@ -193,7 +193,7 @@ def test_research_dispatch_formats_json(monkeypatch, capsys):
     assert data == {"ready": True, "penalty": 0.0}
 
 
-def test_production_monkeypatch_seams(monkeypatch, capsys):
+def test_production_monkeypatch_seams(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(
         cli,
         "build_active_model",
@@ -214,11 +214,14 @@ def test_production_monkeypatch_seams(monkeypatch, capsys):
         "audit_data",
         lambda root: "mock_data_audited",
     )
-    monkeypatch.setattr(
-        cli,
-        "check_project",
-        lambda root: "mock_project_checked",
-    )
+    report = tmp_path / "mock_project_checked.json"
+    report.write_text(json.dumps({
+        "active_model_ready": True,
+        "uptrend_baseline_ready": True,
+        "registered_result_matches": True,
+        "locked_evaluation_preserved": True,
+    }), encoding="utf-8")
+    monkeypatch.setattr(cli, "check_project", lambda root: report)
 
     assert cli.main(["build-model"]) == 0
     assert "mock_active_model_built" in capsys.readouterr().out

@@ -35,7 +35,7 @@ This experiment evaluates the zero-shot directional forecasting capability of Ch
 | **Validation** | `[180, 219]` | 40 | Non-locked research gate evaluation |
 | **Confirmation**| `[220, 266]` | 47 | Descriptive out-of-sample confirmation |
 | **Excluded** | `267` | 1 | Buffer origin excluded from evaluation |
-| **Locked** | `[268, 315]` | 48 | **Strictly locked and untouched** |
+| **Locked** | `[268, 315]` | 48 | Excluded from the Chronos experiment |
 
 Any attempt to read or evaluate origins $\ge 267$ or set `locked_evaluation_read=True` raises a hard error.
 

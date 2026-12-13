@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
 from .directional_downside import (
     build_directional_downside_features,
@@ -22,6 +21,7 @@ from .future_forecast import (
     build_direct_monthly_forecasts,
 )
 from .forward_regime import build_forward_market_breadth_forecast
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, load_workbook, sha256_file
 from .regime_adaptive import (
     build_nonselected_indicator_warnings,
@@ -40,11 +40,6 @@ from .regime_adaptive_pipeline import (
 from .targets import build_targets
 from .uptrend_pipeline import ROOT
 from .validation import causal_training_rows
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
 
 
 def _read_json(path: Path) -> dict:

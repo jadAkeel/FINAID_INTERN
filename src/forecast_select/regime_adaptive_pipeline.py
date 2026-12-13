@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
 from .correctness_calibration import apply_correctness_semantics
 from .directional_downside_pipeline import (
@@ -15,6 +14,7 @@ from .directional_downside_pipeline import (
 )
 from .downside_risk import build_sudden_drop_labels
 from .forward_regime import build_forward_market_breadth_forecast
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, atomic_write_parquet, sha256_file
 from .io import load_workbook
 from .indicator_selection import (
@@ -35,11 +35,6 @@ from .schemas import validate_oof_columns
 from .targets import build_targets
 from .uptrend_pipeline import ROOT
 from .validation import assert_target_alignment
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
 
 
 def _logit(values: pd.Series | float) -> pd.Series | float:

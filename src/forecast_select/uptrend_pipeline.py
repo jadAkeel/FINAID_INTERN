@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
 from .correctness_calibration import (
     SCORE_SEMANTICS_VERSION,
@@ -15,6 +14,7 @@ from .correctness_calibration import (
 )
 from .uptrend_model import fit_uptrend_model, predict_uptrend_probability
 from .features import build_feature_panel
+from .io import read_yaml as _read_yaml
 from .io import atomic_write_json, atomic_write_parquet, load_workbook, sha256_file
 from .schemas import validate_oof_columns
 from .indicator_selection import (
@@ -32,11 +32,6 @@ from .validation import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def _read_yaml(path: Path) -> dict:
-    with path.open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
 
 
 def _configuration_hash(
@@ -318,8 +313,7 @@ def _assert_artifact_provenance(
         "feature_version": config["feature_version"],
     }
     for column, value in expected.items():
-        actual = set(predictions[column].dropna().astype(str).unique())
-        if actual != {str(value)}:
+        if not predictions[column].isin([value]).all():
             raise AssertionError(
                 f"Active model {column} does not match the current project"
             )
